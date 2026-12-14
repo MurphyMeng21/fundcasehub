@@ -386,11 +386,16 @@ def main():
     with open(all_path, 'w', encoding='utf-8') as f:
         json.dump(all_cases, f, ensure_ascii=False, indent=2)
 
-    # 5. 派生 cases.json（轻量）+ cases_full.json（全文 map）
+    # 5. 派生三层静态数据（前端按需加载）：
+    #    cases.json（瘦身列表，压缩无缩进，启动加载）
+    #    full/{id}.txt（每条一个全文文件，点「展开原文」时按需加载）
+    #    id 用 source_url 的 md5（稳定，不随列表插入位置漂移）
+    import hashlib
     light = []
-    full = {}
-    for i, c in enumerate(all_cases):
-        cid = f"case-{c['source'].replace(' ', '-')}-{i}"
+    full_dir = os.path.join(OUT_BASE, 'full')
+    os.makedirs(full_dir, exist_ok=True)
+    for c in all_cases:
+        cid = 'case-' + hashlib.md5((c.get('source_url', '') or c.get('case_no', '') or c['party']).encode('utf-8')).hexdigest()[:16]
         light.append({
             'id': cid,
             'party': c['party'],
@@ -407,22 +412,28 @@ def main():
             'violations': c.get('violations', []),
             'defense': c.get('defense', []),
             'laws': c.get('laws', [])[:20],
-            'content_preview': c.get('content_preview', ''),
+            # 列表文件只带 400 字摘要供搜索，全文走 full/{id}.txt
+            'content_preview': (c.get('content_preview') or '')[:400],
             'source': c['source'],
             'source_url': c.get('source_url', ''),
             'penalty_type': c.get('penalty_type', '监管措施'),
             'business_stage': c.get('business_stage', ''),
             'added_date': c.get('added_date', c.get('date', '')),
         })
-        full[cid] = c.get('content_text', '')
+        with open(os.path.join(full_dir, cid + '.txt'), 'w', encoding='utf-8') as f:
+            f.write(c.get('content_text', '') or '')
 
+    # 紧凑格式（无缩进），体积比 indent=2 省 40%+
     with open(os.path.join(OUT_BASE, 'cases.json'), 'w', encoding='utf-8') as f:
-        json.dump(light, f, ensure_ascii=False, indent=2)
-    with open(os.path.join(OUT_BASE, 'cases_full.json'), 'w', encoding='utf-8') as f:
-        json.dump(full, f, ensure_ascii=False, indent=2)
+        json.dump(light, f, ensure_ascii=False, separators=(',', ':'))
+
+    # cases_full.json 已被 full/{id}.txt 取代，清理旧文件
+    legacy = os.path.join(OUT_BASE, 'cases_full.json')
+    if os.path.exists(legacy):
+        os.remove(legacy)
 
     print(f'\n完成：总案例 {len(all_cases)} 条（本次新增 {added} 条）')
-    print(f'  cases_all.json / cases.json / cases_full.json 已更新')
+    print(f'  cases_all.json / cases.json / full/*.txt 已更新')
 
 
 if __name__ == '__main__':

@@ -284,8 +284,9 @@ function shortSrc(s) {
 async function loadCaseModule() {
   const content = $('#content-cases');
   try {
-    const [r1, r2] = await Promise.all([fetch('data/cases.json'), fetch('data/cases_full.json')]);
-    caseState.cases = await r1.json(); caseState.fullTexts = await r2.json(); caseState.filtered = [...caseState.cases];
+    // 瘦身加载：列表文件 ~8MB（含 400 字摘要供搜索），全文按需走 data/full/{id}.txt
+    const r1 = await fetch('data/cases.json');
+    caseState.cases = await r1.json(); caseState.filtered = [...caseState.cases];
     caseState.favs = loadFavs();
     caseState.fuse = new Fuse(caseState.cases, {
       keys: [{name:'party',weight:0.55},{name:'content_preview',weight:0.2},{name:'tags',weight:0.1},{name:'case_no',weight:0.1},{name:'penalty',weight:0.05}],
@@ -549,10 +550,19 @@ function renderCaseList(cases) {
   }
 }
 
+// 全文按需加载：data/full/{id}.txt（几 KB 小文件），结果缓存在内存
+async function loadFullText(id) {
+  if (caseState.fullTexts[id]) return caseState.fullTexts[id];
+  const r = await fetch('data/full/' + encodeURIComponent(id) + '.txt');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const t = await r.text();
+  caseState.fullTexts[id] = t;
+  return t;
+}
+
 function showCaseDetail(c) {
   const list = $('#content-cases .list-container'), detail = $('#content-cases .detail-container');
   list.style.display = 'none'; detail.classList.add('active'); detail.innerHTML = ''; caseState.expandedId = c.id;
-  const fullText = caseState.fullTexts[c.id] || '';
   let html = `<button class="detail-back">← 返回列表</button>
     <div class="detail-title">${esc(c.party||c.name)}${c.position ? `<span class="badge" style="background:#f0f0f0;color:#666;font-size:12px;margin-left:8px">${esc(c.position)}</span>` : ''} <span class="fav-btn" data-fav="${c.id}" style="cursor:pointer;font-size:16px">${isFav(c.id) ? '⭐' : '☆'}</span></div>`;
 
@@ -603,10 +613,18 @@ function showCaseDetail(c) {
     html += '</div>';
   }
   html += `<div style="margin-bottom:8px;font-size:13px">📎 <a href="${esc(c.source_url)}" target="_blank" rel="noopener">查看原文</a> <span style="color:var(--c-text3);margin-left:6px">${esc(shortSrc(c.source||''))}</span></div>`;
-  html += `<details style="font-size:13px"><summary style="cursor:pointer;color:var(--c-accent)">展开原文全文</summary><div class="detail-text" style="margin-top:8px">${htm(fullText, caseState.query)}</div></details>`;
+  html += `<details style="font-size:13px"><summary style="cursor:pointer;color:var(--c-accent)">展开原文全文</summary><div class="detail-text" data-full="${esc(c.id)}" style="margin-top:8px;color:var(--c-text3)">加载中…</div></details>`;
   html += '</div>';
 
   detail.innerHTML = html;
+  // 全文按需懒加载（几 KB 的小文件，结果缓存在内存）
+  loadFullText(c.id).then(txt => {
+    const box = detail.querySelector(`[data-full="${c.id}"]`);
+    if (box) box.innerHTML = htm(txt, caseState.query);
+  }).catch(() => {
+    const box = detail.querySelector(`[data-full="${c.id}"]`);
+    if (box) box.innerHTML = '原文加载失败，请刷新重试';
+  });
   detail.querySelector('.detail-back').addEventListener('click', () => { detail.classList.remove('active'); detail.innerHTML=''; list.style.display=''; caseState.expandedId=null; });
   const dfb = detail.querySelector('.fav-btn');
   if (dfb) dfb.addEventListener('click', (e) => { e.stopPropagation(); toggleFav(c.id); dfb.textContent = isFav(c.id) ? '⭐' : '☆'; });
