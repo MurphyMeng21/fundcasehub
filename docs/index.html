@@ -661,7 +661,7 @@ function renderTopics() {
   content.innerHTML = html || '<div class="empty-state"><h3>暂无数据</h3></div>';
   content.querySelectorAll('.topic-chip').forEach(chip => chip.addEventListener('click', () => {
     caseState.activeTags = [chip.dataset.tag];
-    switchModule('cases'); doCaseSearch(); renderCaseFilterBar();
+    switchModule('cases'); switchToResults(); doCaseSearch(); renderCaseFilterBar();
   }));
 }
 
