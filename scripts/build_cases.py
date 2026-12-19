@@ -215,13 +215,26 @@ def format_amac_content(text):
     return text.strip()
 
 
+_SHARE_DROP = {'分享到：', '分享到:', 'QQ空间', '豆瓣网', '微信', 'QQ微博', '搜狐微博', '更多', '大', '中', '小'}
+
+
+def _drop_share_fragment_lines(text):
+    """行级清理分享块/字号碎片（各局页面结构不同，行级删除不会误伤正文）"""
+    out = []
+    for ln in text.split('\n'):
+        ls = ln.strip()
+        if ls in _SHARE_DROP or ls.startswith('【字号') or ls == '】':
+            continue
+        out.append(ln)
+    return '\n'.join(out)
+
+
 def fund_case_to_all(fc, agency):
     """一条 fund_cases.json 记录 → cases_all.json 记录。"""
     content = strip_metadata(fc.get('content_text', '') or '')
-    # 去尾部噪音（【打印】【关闭窗口】/【字号】/分享到等）
+    content = _drop_share_fragment_lines(content)
+    # 去尾部噪音（【打印】【关闭窗口】等）
     content = re.sub(r'【打印】\s*【关闭窗口】\s*$', '', content)
-    content = re.sub(r'【字号[：:][^】]*】', '', content)
-    content = re.sub(r'分享到[：:].*?(?=【字号|$)', '', content, flags=re.DOTALL)
     content = re.sub(r'\n{3,}', '\n\n', content).strip()
     content = format_csrc_content(content)
     violations = fc.get('violations', []) or []
