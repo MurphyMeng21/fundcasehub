@@ -355,14 +355,21 @@ def main():
         with open(fc_path, encoding='utf-8') as f:
             fund_cases = json.load(f)
         new_count = 0
+        skip_hollow = 0
         for fc in fund_cases:
             if fc.get('detail_url', '') in existing_urls:
+                continue
+            ct = fc.get('content_text', '') or ''
+            # 空壳守卫：详情未抓全（只剩日期/来源头信息）的案例暂不入库，
+            # 等后续运行补齐正文后自然入库，避免产生永久空洞
+            if len(ct) < 60 and '来源：' in ct:
+                skip_hollow += 1
                 continue
             all_cases.append(fund_case_to_all(fc, agency))
             existing_urls.add(fc.get('detail_url', ''))
             new_count += 1
             added += 1
-        print(f'{agency}: 新增 {new_count} 条')
+        print(f'{agency}: 新增 {new_count} 条' + (f'（另有 {skip_hollow} 条空壳待补正文）' if skip_hollow else ''))
 
     # 2.5 中基协（AMAC）纪律处分：按 source_url(=pdf_url) 去重后追加
     #     未 OCR 的记录（无 ocr_text）跳过，等 crawl_amac_cases.py 补齐后下次自动入库
